@@ -22,7 +22,7 @@ GpioButtonMapping button_mappings[] = {
     { BTN_LF3, 5  }, // Left      -> Left
     { BTN_LF2, 3  }, // Down      -> Down
     { BTN_LF1, 4  }, // Right     -> Right
-    { BTN_LF5, 27 }, // Extra Up  -> Electric macro (see ApplyElectricMacro)
+    { BTN_LF5, 27 }, // Extra Up  -> Crouch dash macro (see ApplyCrouchDashMacro)
 
     // Thumbs
     { BTN_LT1, 26 }, // Extra L3  -> Mod X
@@ -33,13 +33,13 @@ GpioButtonMapping button_mappings[] = {
     { BTN_RF1, 6  }, // B1        -> B
     { BTN_RF2, 7  }, // B2        -> X (jump)
     { BTN_RF3, 8  }, // R2        -> R (grab)
-    { BTN_RF4, 9  }, // L2        -> Up
+    { BTN_RT5, 9  }, // L2        -> C-Right
 
     // Right hand, top row
     { BTN_RF5, 10 }, // B3        -> Shield (ZR)
     { BTN_RT2, 11 }, // B4        -> C-Down (hold while plugging in for bootloader)
     { BTN_RT3, 12 }, // R1        -> C-Left
-    { BTN_RT5, 13 }, // L1        -> C-Right
+    { BTN_RF4, 13 }, // L1        -> Up
     { BTN_RT4, 18 }, // L3        -> C-Up
 
     // Small buttons
@@ -118,14 +118,14 @@ void loop() {
     }
 }
 
-/* Kazuya Electric Wind God Fist macro: forward, neutral, down, down-forward + A.
+/* Kazuya crouch dash macro: forward, neutral, down, down-forward.
  * Goes towards the held left/right direction, or the last one pressed if neither is held.
- * Runs once per press, and other buttons are ignored until it finishes. */
+ * Runs once per press. It only takes over the directions and modifiers, so attacks still work. */
 
-const uint32_t ELECTRIC_STEP_MS = 35; // Forward, neutral and down: about 2 frames each.
-const uint32_t ELECTRIC_HIT_MS = 50; // Down-forward + A: 3 frames.
+const uint32_t CROUCH_DASH_STEP_MS = 35; // Forward, neutral and down: about 2 frames each.
+const uint32_t CROUCH_DASH_END_MS = 50; // Down-forward: 3 frames.
 
-void ApplyElectricMacro(InputState &inputs) {
+void ApplyCrouchDashMacro(InputState &inputs) {
     static bool active = false;
     static bool was_pressed = false;
     static bool facing_left = false;
@@ -151,20 +151,21 @@ void ApplyElectricMacro(InputState &inputs) {
     }
 
     uint32_t elapsed = millis() - start_ms;
-    if (elapsed >= 3 * ELECTRIC_STEP_MS + ELECTRIC_HIT_MS) {
+    if (elapsed >= 3 * CROUCH_DASH_STEP_MS + CROUCH_DASH_END_MS) {
         active = false;
         return;
     }
 
-    bool forward = elapsed < ELECTRIC_STEP_MS;
-    bool hit = elapsed >= 3 * ELECTRIC_STEP_MS;
-    bool down = elapsed >= 2 * ELECTRIC_STEP_MS;
+    bool forward = elapsed < CROUCH_DASH_STEP_MS;
+    bool down_forward = elapsed >= 3 * CROUCH_DASH_STEP_MS;
+    bool down = elapsed >= 2 * CROUCH_DASH_STEP_MS;
 
-    inputs.buttons = 0;
-    inputs.lf3 = (forward || hit) && macro_left;
-    inputs.lf1 = (forward || hit) && !macro_left;
+    inputs.lf3 = (forward || down_forward) && macro_left;
+    inputs.lf1 = (forward || down_forward) && !macro_left;
     inputs.lf2 = down;
-    inputs.rt1 = hit;
+    inputs.rf4 = false;
+    inputs.lt1 = false;
+    inputs.lt2 = false;
 }
 
 /* Button inputs are read from the second core */
@@ -191,7 +192,7 @@ void loop1() {
         gpio_input.UpdateInputs(physical_inputs);
 
         InputState processed_inputs = physical_inputs;
-        ApplyElectricMacro(processed_inputs);
+        ApplyCrouchDashMacro(processed_inputs);
         backends[0]->GetInputs().buttons = processed_inputs.buttons;
     }
 }
