@@ -22,7 +22,7 @@ GpioButtonMapping button_mappings[] = {
     { BTN_LF3, 5  }, // Left      -> Left
     { BTN_LF2, 3  }, // Down      -> Down
     { BTN_LF1, 4  }, // Right     -> Right
-    { BTN_LF4, 27 }, // Extra Up  -> Shield (ZL)
+    { BTN_LF5, 27 }, // Extra Up  -> Electric macro (see ApplyElectricMacro)
 
     // Thumbs
     { BTN_LT1, 26 }, // Extra L3  -> Mod X
@@ -36,8 +36,8 @@ GpioButtonMapping button_mappings[] = {
     { BTN_RF4, 9  }, // L2        -> Up
 
     // Right hand, top row
-    { BTN_RT2, 10 }, // B3        -> C-Down (hold while plugging in for bootloader)
-    { BTN_RF6, 11 }, // B4        -> Y (jump)
+    { BTN_RF5, 10 }, // B3        -> Shield (ZR)
+    { BTN_RT2, 11 }, // B4        -> C-Down (hold while plugging in for bootloader)
     { BTN_RT3, 12 }, // R1        -> C-Left
     { BTN_RT5, 13 }, // L1        -> C-Right
     { BTN_RT4, 18 }, // L3        -> C-Up
@@ -118,16 +118,74 @@ void loop() {
     }
 }
 
+/* Kazuya Electric Wind God Fist macro: forward, neutral, down, down-forward + A.
+ * Goes towards the held left/right direction, or the last one pressed if neither is held.
+ * Runs once per press, and other buttons are ignored until it finishes. */
+
+const uint32_t ELECTRIC_STEP_MS = 35; // Forward, neutral and down: about 2 frames each.
+const uint32_t ELECTRIC_HIT_MS = 50; // Down-forward + A: 3 frames.
+
+void ApplyElectricMacro(InputState &inputs) {
+    static bool active = false;
+    static bool was_pressed = false;
+    static bool facing_left = false;
+    static bool macro_left = false;
+    static uint32_t start_ms = 0;
+
+    bool pressed = inputs.lf5;
+    inputs.lf5 = false;
+
+    if (inputs.lf3 != inputs.lf1) {
+        facing_left = inputs.lf3;
+    }
+
+    if (pressed && !was_pressed && !active) {
+        active = true;
+        macro_left = facing_left;
+        start_ms = millis();
+    }
+    was_pressed = pressed;
+
+    if (!active) {
+        return;
+    }
+
+    uint32_t elapsed = millis() - start_ms;
+    if (elapsed >= 3 * ELECTRIC_STEP_MS + ELECTRIC_HIT_MS) {
+        active = false;
+        return;
+    }
+
+    bool forward = elapsed < ELECTRIC_STEP_MS;
+    bool hit = elapsed >= 3 * ELECTRIC_STEP_MS;
+    bool down = elapsed >= 2 * ELECTRIC_STEP_MS;
+
+    inputs.buttons = 0;
+    inputs.lf3 = (forward || hit) && macro_left;
+    inputs.lf1 = (forward || hit) && !macro_left;
+    inputs.lf2 = down;
+    inputs.rt1 = hit;
+}
+
 /* Button inputs are read from the second core */
+
+// Physical button states, kept separate so that the macro never overwrites them.
+InputState physical_inputs;
 
 void setup1() {
     while (backends == nullptr) {
         tight_loop_contents();
     }
+    // Carry over any buttons that were held while plugging in.
+    physical_inputs.buttons = backends[0]->GetInputs().buttons;
 }
 
 void loop1() {
     if (backends != nullptr) {
-        gpio_input.UpdateInputs(backends[0]->GetInputs());
+        gpio_input.UpdateInputs(physical_inputs);
+
+        InputState processed_inputs = physical_inputs;
+        ApplyElectricMacro(processed_inputs);
+        backends[0]->GetInputs().buttons = processed_inputs.buttons;
     }
 }
