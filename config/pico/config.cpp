@@ -15,42 +15,45 @@
 
 Config config = default_config;
 
+// Haute42 COSMOX 16-button boards (C16/E16/G16/M16/R16/S16/T16/U16/V16...), laid out for Ultimate.
+// Pin numbers are from the GP2040-CE Haute42 board configs. Comments give the GP2040-CE button name.
 GpioButtonMapping button_mappings[] = {
-    { BTN_LF1, 2  },
-    { BTN_LF2, 3  },
-    { BTN_LF3, 4  },
-    { BTN_LF4, 5  },
-    { BTN_LF5, 1  },
+    // Left hand
+    { BTN_LF3, 5  }, // Left      -> Left
+    { BTN_LF2, 3  }, // Down      -> Down
+    { BTN_LF1, 4  }, // Right     -> Right
+    { BTN_LF4, 27 }, // Extra Up  -> Shield (ZL)
 
-    { BTN_LT1, 6  },
-    { BTN_LT2, 7  },
+    // Thumbs
+    { BTN_LT1, 26 }, // Extra L3  -> Mod X
+    { BTN_LT2, 2  }, // Up        -> Mod Y
+    { BTN_RT1, 19 }, // R3        -> A
 
-    { BTN_MB1, 0  },
-    { BTN_MB2, 10 },
-    { BTN_MB3, 11 },
+    // Right hand, bottom row
+    { BTN_RF1, 6  }, // B1        -> B
+    { BTN_RF2, 7  }, // B2        -> X (jump)
+    { BTN_RF3, 8  }, // R2        -> R (grab)
+    { BTN_RF4, 9  }, // L2        -> Up
 
-    { BTN_RT1, 14 },
-    { BTN_RT2, 15 },
-    { BTN_RT3, 13 },
-    { BTN_RT4, 12 },
-    { BTN_RT5, 16 },
+    // Right hand, top row
+    { BTN_RT2, 10 }, // B3        -> C-Down (hold while plugging in for bootloader)
+    { BTN_RF6, 11 }, // B4        -> Y (jump)
+    { BTN_RT3, 12 }, // R1        -> C-Left
+    { BTN_RT5, 13 }, // L1        -> C-Right
+    { BTN_RT4, 18 }, // L3        -> C-Up
 
-    { BTN_RF1, 26 },
-    { BTN_RF2, 21 },
-    { BTN_RF3, 19 },
-    { BTN_RF4, 17 },
-
-    { BTN_RF5, 27 },
-    { BTN_RF6, 22 },
-    { BTN_RF7, 20 },
-    { BTN_RF8, 18 },
+    // Small buttons
+    { BTN_MB1, 17 }, // S2        -> Start / Plus
+    { BTN_MB2, 20 }, // A1        -> Home
+    { BTN_MB3, 16 }, // S1        -> Select / Minus
 };
 const size_t button_count = sizeof(button_mappings) / sizeof(GpioButtonMapping);
 
 DebouncedGpioButtonInput<button_count> gpio_input(button_mappings);
 
 const Pinout pinout = {
-    .joybus_data = 28,
+    // GPIO 28 drives the Haute42 LEDs, so the GameCube/N64 data line is moved to an unused pin.
+    .joybus_data = 22,
     .nes_data = -1,
     .nes_clock = -1,
     .nes_latch = -1,
@@ -79,6 +82,14 @@ void setup() {
     gpio_init(PICO_DEFAULT_LED_PIN);
     gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
     gpio_put(PICO_DEFAULT_LED_PIN, 1);
+
+    // Defaults used on first boot: Ultimate mode, as a Switch controller.
+    // config index 0 = XInput (hold B while plugging in), index 2 = Switch (hold X). Mode 3 = Ultimate.
+    config.default_backend_config = 3;
+    config.default_usb_backend_config = 3;
+    config.communication_backend_configs[0].default_mode_config = 3;
+    config.communication_backend_configs[0].activation_binding_count = 1;
+    config.communication_backend_configs[0].activation_binding[0] = BTN_RF1;
 
     // Attempt to load config, or write default config to flash if failed to load config.
     if (!persistence.LoadConfig(config)) {
