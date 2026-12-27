@@ -176,12 +176,18 @@ void setup1() {
     while (backends == nullptr) {
         tight_loop_contents();
     }
-    // Carry over any buttons that were held while plugging in.
-    physical_inputs.buttons = backends[0]->GetInputs().buttons;
 }
 
 void loop1() {
     if (backends != nullptr) {
+        // Carry over any buttons that were held while plugging in. This must stay behind the null
+        // check above: the compiler may optimise away the wait loop in setup1().
+        static bool initialized = false;
+        if (!initialized) {
+            physical_inputs.buttons = backends[0]->GetInputs().buttons;
+            initialized = true;
+        }
+
         gpio_input.UpdateInputs(physical_inputs);
 
         InputState processed_inputs = physical_inputs;
