@@ -22,7 +22,7 @@ GpioButtonMapping button_mappings[] = {
     { BTN_LF3, 5  }, // Left      -> Left
     { BTN_LF2, 3  }, // Down      -> Down
     { BTN_LF1, 4  }, // Right     -> Right
-    { BTN_LF5, 27 }, // Extra Up  -> SF6 720 + punch macro (see ApplySpinMacro)
+    { BTN_LF5, 27 }, // Extra Up  -> Taunt jet upper macro (see below)
 
     // Thumbs
     { BTN_LT1, 26 }, // Extra L3  -> Mod X
@@ -118,63 +118,72 @@ void loop() {
     }
 }
 
-/* Street Fighter 6 720 + punch macro: forward, down, back, up, forward, down, back + heavy punch.
- * No diagonals, and only 3 steps after up, so that the punch lands as soon as possible after it.
- * Forward is the held left/right direction, or the last one pressed if neither is held.
- * Runs once per press. The punch is the R button: heavy punch in SF6, grab in Smash. */
+/* Tekken 8 Bryan taunt jet upper macro: 1+3+4, wait for the knee, forward, neutral, back+2.
+ * Uses Tekken's default Xbox buttons: 1 = X, 2 = Y, 3 = A, 4 = B.
+ * Side: hold towards the opponent while pressing it. That side is remembered until it is changed.
+ * Timing: Mod X + macro = forward 1 frame earlier, Mod Y + macro = 1 frame later (no attack comes
+ * out). Unplugging goes back to TJU_FORWARD_FRAME. */
 
-const uint32_t SPIN_STEP_MS = 18; // Just over 1 frame at 60 fps, so the game sees every direction.
-const uint32_t SPIN_LAST_STEP = 6; // The 7th direction, pressed together with punch.
-const uint32_t SPIN_PUNCH_MS = 50; // Hold the last direction and punch for 3 frames.
+const uint32_t TJU_FORWARD_FRAME = 27; // Frames from the taunt press to forward. The knee is i28.
+const uint32_t TJU_TAUNT_HOLD = 3; // Frames to hold 1+3+4.
+const uint32_t TJU_PUNCH_HOLD = 3; // Frames to hold back+2.
 
-void ApplySpinMacro(InputState &inputs) {
+void ApplyTauntJetUpperMacro(InputState &inputs) {
     static bool active = false;
     static bool was_pressed = false;
     static bool facing_left = false;
-    static bool macro_left = false;
-    static uint32_t start_ms = 0;
+    static uint32_t forward_frame = TJU_FORWARD_FRAME;
+    static uint32_t start_us = 0;
 
     bool pressed = inputs.lf5;
+    bool just_pressed = pressed && !was_pressed;
+    was_pressed = pressed;
     inputs.lf5 = false;
 
-    if (inputs.lf3 != inputs.lf1) {
-        facing_left = inputs.lf3;
+    if (just_pressed && !active) {
+        if (inputs.lt1 != inputs.lt2) {
+            if (inputs.lt1 && forward_frame > 15) {
+                forward_frame--;
+            } else if (inputs.lt2 && forward_frame < 45) {
+                forward_frame++;
+            }
+        } else {
+            if (inputs.lf3 != inputs.lf1) {
+                facing_left = inputs.lf3;
+            }
+            active = true;
+            start_us = micros();
+        }
     }
-
-    if (pressed && !was_pressed && !active) {
-        active = true;
-        macro_left = facing_left;
-        start_ms = millis();
-    }
-    was_pressed = pressed;
 
     if (!active) {
         return;
     }
 
-    uint32_t elapsed = millis() - start_ms;
-    if (elapsed >= SPIN_LAST_STEP * SPIN_STEP_MS + SPIN_PUNCH_MS) {
+    // Exact 60 fps frames, because forward and neutral must each last a single frame.
+    uint32_t frame = (micros() - start_us) * 60 / 1000000;
+    if (frame >= forward_frame + 2 + TJU_PUNCH_HOLD) {
         active = false;
         return;
     }
 
-    uint32_t step = elapsed / SPIN_STEP_MS;
-    if (step > SPIN_LAST_STEP) {
-        step = SPIN_LAST_STEP;
-    }
+    bool taunt = frame < TJU_TAUNT_HOLD;
+    bool forward = frame == forward_frame;
+    bool back_punch = frame >= forward_frame + 2;
 
-    // 0 = forward, 1 = down, 2 = back, 3 = up.
-    uint32_t position = step % 4;
-    bool forward = position == 0;
-    bool back = position == 2;
-
-    inputs.lf3 = macro_left ? forward : back;
-    inputs.lf1 = macro_left ? back : forward;
-    inputs.lf2 = position == 1;
-    inputs.rf4 = position == 3;
-    inputs.rf3 = step == SPIN_LAST_STEP;
+    // Any stray input cancels the taunt, so everything else is blocked until the macro ends.
+    inputs.lf1 = facing_left ? back_punch : forward;
+    inputs.lf3 = facing_left ? forward : back_punch;
+    inputs.lf2 = false;
+    inputs.rf4 = false;
     inputs.lt1 = false;
     inputs.lt2 = false;
+    inputs.rf3 = false;
+    inputs.rf5 = false;
+    inputs.rf2 = taunt; // 1
+    inputs.rt1 = taunt; // 3
+    inputs.rf1 = taunt; // 4
+    inputs.rf6 = back_punch; // 2
 }
 /* Button inputs are read from the second core */
 
@@ -200,7 +209,7 @@ void loop1() {
         gpio_input.UpdateInputs(physical_inputs);
 
         InputState processed_inputs = physical_inputs;
-        ApplySpinMacro(processed_inputs);
+        ApplyTauntJetUpperMacro(processed_inputs);
         backends[0]->GetInputs().buttons = processed_inputs.buttons;
     }
 }
