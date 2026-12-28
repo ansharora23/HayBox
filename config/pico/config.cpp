@@ -22,7 +22,7 @@ GpioButtonMapping button_mappings[] = {
     { BTN_LF3, 5  }, // Left      -> Left
     { BTN_LF2, 3  }, // Down      -> Down
     { BTN_LF1, 4  }, // Right     -> Right
-    { BTN_LF5, 27 }, // Extra Up  -> 720 macro (see ApplySpinMacro)
+    { BTN_LF5, 27 }, // Extra Up  -> SF6 720 + punch macro (see ApplySpinMacro)
 
     // Thumbs
     { BTN_LT1, 26 }, // Extra L3  -> Mod X
@@ -118,12 +118,14 @@ void loop() {
     }
 }
 
-/* 720 macro: two full stick circles, forward -> down -> back -> up, ending on forward.
+/* Street Fighter 6 720 + punch macro: forward, down, back, up, forward, down, back + heavy punch.
+ * No diagonals, and only 3 steps after up, so that the punch lands as soon as possible after it.
  * Forward is the held left/right direction, or the last one pressed if neither is held.
- * Runs once per press. It only takes over the directions and modifiers, so attacks still work. */
+ * Runs once per press. The punch is the R button: heavy punch in SF6, grab in Smash. */
 
-const uint32_t SPIN_STEP_MS = 25; // 1.5 frames, so the game sees every position.
-const uint32_t SPIN_STEPS = 17; // 2 circles of 8 positions, plus the final forward.
+const uint32_t SPIN_STEP_MS = 18; // Just over 1 frame at 60 fps, so the game sees every direction.
+const uint32_t SPIN_LAST_STEP = 6; // The 7th direction, pressed together with punch.
+const uint32_t SPIN_PUNCH_MS = 50; // Hold the last direction and punch for 3 frames.
 
 void ApplySpinMacro(InputState &inputs) {
     static bool active = false;
@@ -150,23 +152,27 @@ void ApplySpinMacro(InputState &inputs) {
         return;
     }
 
-    uint32_t step = (millis() - start_ms) / SPIN_STEP_MS;
-    if (step >= SPIN_STEPS) {
+    uint32_t elapsed = millis() - start_ms;
+    if (elapsed >= SPIN_LAST_STEP * SPIN_STEP_MS + SPIN_PUNCH_MS) {
         active = false;
         return;
     }
 
-    // 0 = forward, 2 = down, 4 = back, 6 = up. Odd numbers are the diagonals between them.
-    uint32_t position = step % 8;
-    bool forward = position <= 1 || position == 7;
-    bool down = position >= 1 && position <= 3;
-    bool back = position >= 3 && position <= 5;
-    bool up = position >= 5;
+    uint32_t step = elapsed / SPIN_STEP_MS;
+    if (step > SPIN_LAST_STEP) {
+        step = SPIN_LAST_STEP;
+    }
+
+    // 0 = forward, 1 = down, 2 = back, 3 = up.
+    uint32_t position = step % 4;
+    bool forward = position == 0;
+    bool back = position == 2;
 
     inputs.lf3 = macro_left ? forward : back;
     inputs.lf1 = macro_left ? back : forward;
-    inputs.lf2 = down;
-    inputs.rf4 = up;
+    inputs.lf2 = position == 1;
+    inputs.rf4 = position == 3;
+    inputs.rf3 = step == SPIN_LAST_STEP;
     inputs.lt1 = false;
     inputs.lt2 = false;
 }
