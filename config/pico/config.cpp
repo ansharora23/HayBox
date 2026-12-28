@@ -22,7 +22,7 @@ GpioButtonMapping button_mappings[] = {
     { BTN_LF3, 5  }, // Left      -> Left
     { BTN_LF2, 3  }, // Down      -> Down
     { BTN_LF1, 4  }, // Right     -> Right
-    { BTN_LF5, 27 }, // Extra Up  -> Crouch dash macro (see ApplyCrouchDashMacro)
+    { BTN_LF5, 27 }, // Extra Up  -> 720 macro (see ApplySpinMacro)
 
     // Thumbs
     { BTN_LT1, 26 }, // Extra L3  -> Mod X
@@ -118,14 +118,14 @@ void loop() {
     }
 }
 
-/* Kazuya crouch dash macro: forward, neutral, down, down-forward.
- * Goes towards the held left/right direction, or the last one pressed if neither is held.
+/* 720 macro: two full stick circles, forward -> down -> back -> up, ending on forward.
+ * Forward is the held left/right direction, or the last one pressed if neither is held.
  * Runs once per press. It only takes over the directions and modifiers, so attacks still work. */
 
-const uint32_t CROUCH_DASH_STEP_MS = 35; // Forward, neutral and down: about 2 frames each.
-const uint32_t CROUCH_DASH_END_MS = 50; // Down-forward: 3 frames.
+const uint32_t SPIN_STEP_MS = 25; // 1.5 frames, so the game sees every position.
+const uint32_t SPIN_STEPS = 17; // 2 circles of 8 positions, plus the final forward.
 
-void ApplyCrouchDashMacro(InputState &inputs) {
+void ApplySpinMacro(InputState &inputs) {
     static bool active = false;
     static bool was_pressed = false;
     static bool facing_left = false;
@@ -150,24 +150,26 @@ void ApplyCrouchDashMacro(InputState &inputs) {
         return;
     }
 
-    uint32_t elapsed = millis() - start_ms;
-    if (elapsed >= 3 * CROUCH_DASH_STEP_MS + CROUCH_DASH_END_MS) {
+    uint32_t step = (millis() - start_ms) / SPIN_STEP_MS;
+    if (step >= SPIN_STEPS) {
         active = false;
         return;
     }
 
-    bool forward = elapsed < CROUCH_DASH_STEP_MS;
-    bool down_forward = elapsed >= 3 * CROUCH_DASH_STEP_MS;
-    bool down = elapsed >= 2 * CROUCH_DASH_STEP_MS;
+    // 0 = forward, 2 = down, 4 = back, 6 = up. Odd numbers are the diagonals between them.
+    uint32_t position = step % 8;
+    bool forward = position <= 1 || position == 7;
+    bool down = position >= 1 && position <= 3;
+    bool back = position >= 3 && position <= 5;
+    bool up = position >= 5;
 
-    inputs.lf3 = (forward || down_forward) && macro_left;
-    inputs.lf1 = (forward || down_forward) && !macro_left;
+    inputs.lf3 = macro_left ? forward : back;
+    inputs.lf1 = macro_left ? back : forward;
     inputs.lf2 = down;
-    inputs.rf4 = false;
+    inputs.rf4 = up;
     inputs.lt1 = false;
     inputs.lt2 = false;
 }
-
 /* Button inputs are read from the second core */
 
 // Physical button states, kept separate so that the macro never overwrites them.
@@ -192,7 +194,7 @@ void loop1() {
         gpio_input.UpdateInputs(physical_inputs);
 
         InputState processed_inputs = physical_inputs;
-        ApplyCrouchDashMacro(processed_inputs);
+        ApplySpinMacro(processed_inputs);
         backends[0]->GetInputs().buttons = processed_inputs.buttons;
     }
 }
